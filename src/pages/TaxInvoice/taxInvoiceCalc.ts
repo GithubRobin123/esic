@@ -11,7 +11,8 @@
  * Keep this algorithm in step with the backend module.
  */
 
-import { GstMode, ItemDraft, GstSlabBreakup } from './taxInvoiceTypes';
+import { GstMode, ItemDraft, GstSlabBreakup, Party, RateBasis } from './taxInvoiceTypes';
+import { DEFAULT_SAC_CODE } from './supplierDetails';
 
 export const SUPPLIER_STATE_CODE = '06'; // Haryana — from the supplier GSTIN
 
@@ -164,6 +165,82 @@ export const todayISO = (): string => new Date().toISOString().slice(0, 10);
 export const emptyItem = (): ItemDraft => ({
   description: '', hsn_sac: '', quantity: '1', unit: 'NOS', rate: '', gst_rate: '18',
 });
+
+// ─── Party billing rate ──────────────────────────────────────────────────────
+
+export const RATE_BASES: Record<RateBasis, { label: string; unit: string; description: string }> = {
+  hawb: { label: 'As per HAWB', unit: 'HAWB', description: 'AIR CONSOL MANIFEST (HAWB)' },
+  mawb: { label: 'As per MAWB', unit: 'MAWB', description: 'AIR CONSOL MANIFEST (MAWB)' },
+  hbl:  { label: 'As per HBL',  unit: 'HBL',  description: 'AIR CONSOL MANIFEST (HBL)' },
+};
+
+/** The party's rate basis and rate, or null when it has none set. */
+export function partyRate(party?: Partial<Party> | null): { basis: RateBasis; rate: number } | null {
+  const basis = party?.rate_basis;
+  const rate = Number(party?.rate);
+  if (!basis || !RATE_BASES[basis] || party?.rate == null || String(party.rate).trim() === '' || !Number.isFinite(rate)) {
+    return null;
+  }
+  return { basis, rate };
+}
+
+/**
+ * Puts the party's rate onto the invoice lines.
+ *
+ * A line already billed per HAWB/MAWB/HBL is re-pointed at this party's basis
+ * and rate (its quantity is kept). Otherwise the first blank line is used, or
+ * a new line is added. Quantity is left empty on a new line on purpose — it is
+ * the number of HAWB/MAWB/HBL being billed and must be entered every time.
+ */
+export function applyPartyRate(items: ItemDraft[], party?: Partial<Party> | null): ItemDraft[] {
+  const pr = partyRate(party);
+  if (!pr) return items;
+  const b = RATE_BASES[pr.basis];
+  const rate = String(pr.rate);
+
+  const rateUnits = Object.values(RATE_BASES).map(x => x.unit);
+  const autoDescriptions = Object.values(RATE_BASES).map(x => x.description);
+  const existing = items.findIndex(it => rateUnits.includes(it.unit.trim().toUpperCase()));
+  if (existing >= 0) {
+    return items.map((it, i) => i !== existing ? it : {
+      ...it,
+      // Keep a description the operator wrote; only swap our own default.
+      description: !it.description.trim() || autoDescriptions.includes(it.description.trim().toUpperCase())
+        ? b.description : it.description,
+      unit: b.unit,
+      rate,
+    });
+  }
+
+  const line: ItemDraft = {
+    description: b.description, hsn_sac: DEFAULT_SAC_CODE, quantity: '', unit: b.unit, rate, gst_rate: '18',
+  };
+  const blank = items.findIndex(it => !it.description.trim() && !it.rate.trim());
+  if (blank >= 0) return items.map((it, i) => (i === blank ? line : it));
+  return [...items, line];
+}
+
+// ─── Download file name ──────────────────────────────────────────────────────
+// Mirrors invoiceFileBaseName in esics/src/utils/taxInvoiceCalc.ts — keep the
+// two in step so the saved file is named the same whichever side names it.
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** First word of a party name, e.g. "M/s. Navi Mumbai Logistics" -> "NAVI". */
+export function partyFirstName(name?: string | null): string {
+  const cleaned = String(name ?? '').toUpperCase().replace(/^\s*M\s*\/\s*S\b\.?\s*/, '');
+  const first = cleaned.trim().split(/\s+/)[0] || '';
+  return first.replace(/[^A-Z0-9]/g, '') || 'PARTY';
+}
+
+/** <INVOICE NO>_<PARTY FIRST NAME>_<MON>_BILL_<YYYY>, e.g. EMS-2026-27-00042_NAVI_SEP_BILL_2026 */
+export function invoiceFileBaseName(invoiceNo: string, partyName: string | null | undefined, invoiceDate: string): string {
+  const no = String(invoiceNo ?? '').toUpperCase().replace(/[^A-Z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'INVOICE';
+  const d = /^(\d{4})-(\d{2})-\d{2}/.exec(String(invoiceDate ?? ''));
+  const month = d ? MONTHS[Number(d[2]) - 1] ?? '' : '';
+  const year = d ? d[1] : '';
+  return [no, partyFirstName(partyName), month, 'BILL', year].filter(Boolean).join('_');
+}
 
 /**
  * Adapts a SAVED invoice into the shape the preview component expects.

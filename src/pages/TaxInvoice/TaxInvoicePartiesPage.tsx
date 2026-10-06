@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Party } from './taxInvoiceTypes';
+import { Party, RateBasis } from './taxInvoiceTypes';
 import { listParties, createParty, updateParty, deactivateParty } from './taxInvoiceApi';
 import { INDIA_STATES, stateByCode, stateByName } from './indiaStates';
-import { SUPPLIER_STATE_CODE } from './taxInvoiceCalc';
+import { SUPPLIER_STATE_CODE, RATE_BASES, partyRate, money } from './taxInvoiceCalc';
 import TaxInvoiceTabs from './TaxInvoiceTabs';
 
 const blank = (): Partial<Party> => ({
   name: '', gstin: '', address1: '', address2: '',
   city: '', state: '', state_code: '', pincode: '', email: '', phone: '',
+  rate_basis: null, rate: '',
 });
 
 const TaxInvoicePartiesPage: React.FC = () => {
@@ -67,6 +68,7 @@ const TaxInvoicePartiesPage: React.FC = () => {
       ...p,
       // Older rows may have a state name but no code — backfill it in the form.
       state_code: p.state_code || stateByName(p.state)?.code || '',
+      rate: p.rate == null ? '' : String(p.rate),
     });
     setShowModal(true);
   };
@@ -82,14 +84,23 @@ const TaxInvoicePartiesPage: React.FC = () => {
       toast.error('Pick a state — it decides whether CGST+SGST or IGST applies');
       return;
     }
+    const rateText = String(form.rate ?? '').trim();
+    if (form.rate_basis && !rateText) { toast.error('Enter the rate for the selected basis'); return; }
+    if (!form.rate_basis && rateText) { toast.error('Pick a rate basis (As per HAWB / MAWB / HBL) for this rate'); return; }
+
+    const body: Partial<Party> = {
+      ...form,
+      rate_basis: form.rate_basis || null,
+      rate: rateText ? Number(rateText) : null,
+    };
 
     setSaving(true);
     try {
       if (editingId) {
-        await updateParty(editingId, form);
+        await updateParty(editingId, body);
         toast.success('Party updated');
       } else {
-        await createParty(form);
+        await createParty(body);
         toast.success('Party added');
       }
       setShowModal(false);
@@ -146,15 +157,16 @@ const TaxInvoicePartiesPage: React.FC = () => {
                 <th>State</th>
                 <th>City</th>
                 <th>Contact</th>
+                <th>Rate</th>
                 <th>Tax</th>
                 <th style={{ width: 150 }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={7}><div className="loading-center"><span className="spinner"></span> Loading...</div></td></tr>
+                <tr><td colSpan={8}><div className="loading-center"><span className="spinner"></span> Loading...</div></td></tr>
               ) : parties.length === 0 ? (
-                <tr><td colSpan={7}>
+                <tr><td colSpan={8}>
                   <div className="empty-state">
                     <div className="empty-state-title">No parties yet</div>
                     <p>Add a party to start raising invoices.</p>
@@ -162,6 +174,7 @@ const TaxInvoicePartiesPage: React.FC = () => {
                 </td></tr>
               ) : parties.map(p => {
                 const intra = (p.state_code || '') === SUPPLIER_STATE_CODE;
+                const pr = partyRate(p);
                 return (
                   <tr key={p.id}>
                     <td><strong>{p.name}</strong></td>
@@ -171,6 +184,14 @@ const TaxInvoicePartiesPage: React.FC = () => {
                     <td className="text-sm">
                       {p.email || ''}{p.email && p.phone ? <br /> : null}{p.phone || ''}
                       {!p.email && !p.phone && <span className="text-muted">—</span>}
+                    </td>
+                    <td className="text-sm">
+                      {pr ? (
+                        <>
+                          <span className="font-mono">Rs. {money(pr.rate)}</span>
+                          <br /><span className="text-muted">{RATE_BASES[pr.basis].label}</span>
+                        </>
+                      ) : <span className="text-muted">—</span>}
                     </td>
                     <td>
                       <span className={`badge ${intra ? 'badge-info' : 'badge-gray'}`}>
@@ -259,6 +280,35 @@ const TaxInvoicePartiesPage: React.FC = () => {
                   <input className="form-control" value={form.phone || ''} maxLength={30}
                     onChange={e => f('phone', e.target.value)} />
                 </div>
+              </div>
+
+              <div className="form-row-2">
+                <div className="form-group">
+                  <label className="form-label">Rate Basis</label>
+                  <select className="form-control" value={form.rate_basis || ''}
+                    onChange={e => {
+                      const basis = (e.target.value || null) as RateBasis | null;
+                      // No basis means no rate — clear it so a hidden value can't block saving.
+                      setForm(p => ({ ...p, rate_basis: basis, rate: basis ? p.rate : '' }));
+                    }}>
+                    <option value="">— No fixed rate —</option>
+                    {(Object.keys(RATE_BASES) as RateBasis[]).map(k => (
+                      <option key={k} value={k}>{RATE_BASES[k].label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">
+                    Rate (Rs.){form.rate_basis && <> per {RATE_BASES[form.rate_basis].unit} <span className="required">*</span></>}
+                  </label>
+                  <input className="form-control" value={form.rate ?? ''} inputMode="decimal"
+                    disabled={!form.rate_basis} placeholder={form.rate_basis ? '0.00' : 'Pick a basis first'}
+                    onChange={e => f('rate', e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))} />
+                </div>
+              </div>
+              <div className="text-sm text-muted" style={{ marginTop: -8, marginBottom: 12 }}>
+                New invoices for this party pick up this rate automatically. You still enter the
+                number of HAWB / MAWB / HBL on each invoice, and can change the rate there if needed.
               </div>
 
               {form.state_code && (

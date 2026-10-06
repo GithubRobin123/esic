@@ -56,8 +56,8 @@ const TaxInvoiceDetailPage: React.FC = () => {
   const download = async (kind: 'pdf' | 'excel') => {
     if (!inv) return;
     try {
-      if (kind === 'pdf') await downloadPdf(inv.id, inv.invoice_no);
-      else await downloadExcel(inv.id, inv.invoice_no);
+      if (kind === 'pdf') await downloadPdf(inv);
+      else await downloadExcel(inv);
     } catch (e: any) {
       toast.error(await readApiError(e, `Failed to download ${kind.toUpperCase()}`));
     }

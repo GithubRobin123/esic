@@ -2,6 +2,8 @@
 
 export type GstMode = 'cgst_sgst' | 'igst';
 export type InvoiceStatus = 'pending' | 'partial' | 'paid' | 'cancelled';
+/** What a party's billing rate is charged per. */
+export type RateBasis = 'hawb' | 'mawb' | 'hbl';
 
 export interface Party {
   id: string;
@@ -15,7 +17,18 @@ export interface Party {
   pincode?: string | null;
   email?: string | null;
   phone?: string | null;
+  rate_basis?: RateBasis | null;
+  /** A number from the API; a string while being typed in the party form. */
+  rate?: number | string | null;
   is_active?: boolean;
+}
+
+/** Where the invoice counter stands (GET/PUT /numbering). */
+export interface Numbering {
+  financial_year: string;
+  next_number: number;
+  next_invoice_no: string;
+  highest_used: number;
 }
 
 /** A row in the invoice form. Numbers stay strings while the user is typing. */

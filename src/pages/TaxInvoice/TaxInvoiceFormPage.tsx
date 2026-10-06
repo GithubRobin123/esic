@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Party, ItemDraft, Invoice } from './taxInvoiceTypes';
+import { Party, ItemDraft, Invoice, Numbering } from './taxInvoiceTypes';
 import {
-  listParties, nextInvoiceNo, createInvoice, updateInvoice, getInvoice,
+  listParties, getNumbering, setNextNumber, createInvoice, updateInvoice, getInvoice,
   downloadPdf, downloadExcel, readApiError, InvoicePayload,
 } from './taxInvoiceApi';
 import {
   computeLocal, resolveGstMode, money, todayISO, emptyItem, numberToWordsINR, toDateInput,
+  partyRate, applyPartyRate, RATE_BASES,
 } from './taxInvoiceCalc';
 import TaxInvoiceTabs from './TaxInvoiceTabs';
 import TaxInvoicePreview from './TaxInvoicePreview';
@@ -33,7 +34,14 @@ const TaxInvoiceFormPage: React.FC = () => {
   const [showPreview, setShowPreview] = useState(false);
   const [saved, setSaved] = useState<Invoice | null>(null);
 
+  // Invoice counter — "next invoice number" control, new invoices only.
+  const [numbering, setNumbering] = useState<Numbering | null>(null);
+  const [counterOpen, setCounterOpen] = useState(false);
+  const [counterInput, setCounterInput] = useState('');
+  const [counterSaving, setCounterSaving] = useState(false);
+
   const party = useMemo(() => parties.find(p => p.id === partyId), [parties, partyId]);
+  const rate = useMemo(() => partyRate(party), [party]);
   const gstMode = useMemo(() => resolveGstMode(party?.state_code), [party]);
   const totals = useMemo(() => computeLocal(items, discount, gstMode), [items, discount, gstMode]);
 
@@ -77,7 +85,10 @@ const TaxInvoiceFormPage: React.FC = () => {
             setParties([{ ...(inv.party_snapshot as Party), id: inv.party_id }, ...ps]);
           }
         } else {
-          setInvoiceNo(await nextInvoiceNo());
+          const nb = await getNumbering();
+          if (cancelled) return;
+          setNumbering(nb);
+          setInvoiceNo(nb.next_invoice_no);
         }
       } catch (e: any) {
         if (!cancelled) toast.error(e.response?.data?.message || 'Failed to load invoice');
@@ -93,6 +104,40 @@ const TaxInvoiceFormPage: React.FC = () => {
   useEffect(() => {
     if (party && !placeOfSupply) setPlaceOfSupply(party.state || '');
   }, [party]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Picking a party pulls its billing rate onto the lines. Done on the user's
+   * choice rather than in an effect, so opening an existing invoice for edit
+   * never rewrites the rates it was issued with.
+   */
+  const onPartyChange = (newId: string) => {
+    setPartyId(newId);
+    const p = parties.find(x => x.id === newId);
+    if (partyRate(p)) setItems(prev => applyPartyRate(prev, p));
+  };
+
+  // ─── Invoice counter ───────────────────────────────────────────────────────
+  const openCounter = () => {
+    setCounterInput(String(numbering?.next_number ?? ''));
+    setCounterOpen(true);
+  };
+
+  const saveCounter = async () => {
+    const n = Number(counterInput);
+    if (!/^\d+$/.test(counterInput) || n < 1) { toast.error('Enter a whole number, 1 or more'); return; }
+    setCounterSaving(true);
+    try {
+      const nb = await setNextNumber(n);
+      setNumbering(nb);
+      setInvoiceNo(nb.next_invoice_no);
+      setCounterOpen(false);
+      toast.success(`Next invoice will be ${nb.next_invoice_no}`);
+    } catch (e: any) {
+      toast.error(e.response?.data?.message || 'Failed to update the invoice counter');
+    } finally {
+      setCounterSaving(false);
+    }
+  };
 
   // ─── Item row helpers ──────────────────────────────────────────────────────
   const setItem = (idx: number, key: keyof ItemDraft, value: string) =>
@@ -155,8 +200,8 @@ const TaxInvoiceFormPage: React.FC = () => {
   const download = async (kind: 'pdf' | 'excel') => {
     if (!saved) { toast.error('Save the invoice first'); return; }
     try {
-      if (kind === 'pdf') await downloadPdf(saved.id, saved.invoice_no);
-      else await downloadExcel(saved.id, saved.invoice_no);
+      if (kind === 'pdf') await downloadPdf(saved);
+      else await downloadExcel(saved);
     } catch (e: any) {
       toast.error(await readApiError(e, `Failed to download ${kind.toUpperCase()}`));
     }
@@ -194,9 +239,39 @@ const TaxInvoiceFormPage: React.FC = () => {
               <label className="form-label">Invoice No. <span className="required">*</span></label>
               <input className="form-control font-mono" value={invoiceNo} maxLength={40}
                 onChange={e => setInvoiceNo(e.target.value.toUpperCase())} />
-              <div className="text-sm text-muted" style={{ marginTop: 4 }}>
-                Auto-generated — change it if you need a different number.
-              </div>
+              {isEdit || !numbering ? (
+                <div className="text-sm text-muted" style={{ marginTop: 4 }}>
+                  Auto-generated — change it if you need a different number.
+                </div>
+              ) : !counterOpen ? (
+                <div className="text-sm text-muted" style={{ marginTop: 4 }}>
+                  Running number <strong>{numbering.next_number}</strong>, +1 for every invoice
+                  {numbering.highest_used > 0 && <> (last issued {numbering.highest_used})</>}.{' '}
+                  <button type="button" className="btn btn-secondary btn-xs" onClick={openCounter}>
+                    Change starting number
+                  </button>
+                </div>
+              ) : (
+                <div style={{ marginTop: 6 }}>
+                  <div className="flex gap-8">
+                    <input className="form-control font-mono" value={counterInput} inputMode="numeric"
+                      autoFocus style={{ maxWidth: 140 }} placeholder="e.g. 151"
+                      onChange={e => setCounterInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      onKeyDown={e => { if (e.key === 'Enter') saveCounter(); }} />
+                    <button type="button" className="btn btn-primary btn-sm" onClick={saveCounter} disabled={counterSaving}>
+                      {counterSaving ? 'Saving...' : 'Set'}
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCounterOpen(false)}
+                      disabled={counterSaving}>
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="text-sm text-muted" style={{ marginTop: 4 }}>
+                    The next invoice gets this number; numbering then continues +1 from it.
+                    {numbering.highest_used > 0 && <> Must be above {numbering.highest_used}, the last one issued.</>}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="form-group">
               <label className="form-label">Invoice Date <span className="required">*</span></label>
@@ -213,7 +288,7 @@ const TaxInvoiceFormPage: React.FC = () => {
           <div className="form-group">
             <label className="form-label">Party <span className="required">*</span></label>
             <div className="flex gap-8">
-              <select className="form-control" value={partyId} onChange={e => setPartyId(e.target.value)}>
+              <select className="form-control" value={partyId} onChange={e => onPartyChange(e.target.value)}>
                 <option value="">— Select Party —</option>
                 {parties.map(p => (
                   <option key={p.id} value={p.id}>
@@ -240,6 +315,19 @@ const TaxInvoiceFormPage: React.FC = () => {
                 : party.state_code
                   ? ' — inter-state supply.'
                   : ' — no state code on this party, so inter-state is assumed.'}
+              <br />
+              {rate ? (
+                <>
+                  Billing rate: <strong>Rs. {money(rate.rate)} per {RATE_BASES[rate.basis].unit}</strong>
+                  {' '}({RATE_BASES[rate.basis].label}) — enter the number of {RATE_BASES[rate.basis].unit}s as the quantity.{' '}
+                  <button type="button" className="btn btn-secondary btn-xs"
+                    onClick={() => setItems(prev => applyPartyRate(prev, party))}>
+                    Apply party rate
+                  </button>
+                </>
+              ) : (
+                <span className="text-muted">No billing rate set for this party — set one under Parties to have it filled in.</span>
+              )}
             </div>
           )}
         </div>

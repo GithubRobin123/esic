@@ -2,8 +2,9 @@
 
 import api from '../../utils/api';
 import {
-  Party, Invoice, InvoiceListRow, PartyPending, DashboardSummary, Creator,
+  Party, Invoice, InvoiceListRow, PartyPending, DashboardSummary, Creator, Numbering,
 } from './taxInvoiceTypes';
+import { invoiceFileBaseName } from './taxInvoiceCalc';
 
 const BASE = '/tax-invoices';
 
@@ -34,6 +35,13 @@ export interface InvoiceFilters {
 
 export const nextInvoiceNo = () =>
   api.get<{ invoice_no: string }>(`${BASE}/next-number`).then(r => r.data.invoice_no);
+
+export const getNumbering = () =>
+  api.get<Numbering>(`${BASE}/numbering`).then(r => r.data);
+
+/** Sets the number the next invoice gets; numbering then continues +1 from it. */
+export const setNextNumber = (nextNumber: number) =>
+  api.put<Numbering>(`${BASE}/numbering`, { next_number: nextNumber }).then(r => r.data);
 
 export const listInvoices = (filters: InvoiceFilters) =>
   api.get<{ data: InvoiceListRow[]; total: number; page: number; pageSize: number }>(
@@ -126,14 +134,17 @@ async function downloadBlob(url: string, filename: string): Promise<void> {
   }
 }
 
-/** Invoice numbers contain '/', which is not valid in a filename. */
-const safeName = (invoiceNo: string) => invoiceNo.replace(/[^A-Za-z0-9._-]/g, '-');
+/** The fields a download needs to name its file. */
+type Downloadable = Pick<InvoiceListRow, 'id' | 'invoice_no' | 'invoice_date' | 'party_snapshot'>;
 
-export const downloadPdf = (id: string, invoiceNo: string) =>
-  downloadBlob(`${BASE}/${id}/pdf`, `${safeName(invoiceNo)}.pdf`);
+const fileName = (inv: Downloadable) =>
+  invoiceFileBaseName(inv.invoice_no, inv.party_snapshot?.name, inv.invoice_date);
 
-export const downloadExcel = (id: string, invoiceNo: string) =>
-  downloadBlob(`${BASE}/${id}/excel`, `${safeName(invoiceNo)}.xlsx`);
+export const downloadPdf = (inv: Downloadable) =>
+  downloadBlob(`${BASE}/${inv.id}/pdf`, `${fileName(inv)}.pdf`);
+
+export const downloadExcel = (inv: Downloadable) =>
+  downloadBlob(`${BASE}/${inv.id}/excel`, `${fileName(inv)}.xlsx`);
 
 /**
  * Error responses for blob requests arrive as a Blob, not JSON, so the usual
