@@ -51,6 +51,7 @@ const TaxInvoiceFormPage: React.FC = () => {
 
     (async () => {
       setLoading(true);
+      setNotes('Terms and Conditions\nE.&O.E.\n1. Interest @ 2% per month will be charged\n   on delayed payments.\n2. All disputes are subjected to GURUGRAM\n   jurisdiction only\n3. Any discrepancy must be brought to our\n   attention within 3 working days of receipt of\n   the invoice')
       try {
         const ps = await listParties();
         if (cancelled) return;
@@ -304,7 +305,8 @@ const TaxInvoiceFormPage: React.FC = () => {
           </div>
 
           {party && (
-            <div className="alert alert-info" style={{ marginTop: 4 }}>
+            // .alert is a flex row, which ignores <br />; the inner div lets the lines stack.
+            <div className="alert alert-info" style={{ marginTop: 4 }}><div>
               <strong>{party.name}</strong>
               {party.gstin && <> · GSTIN {party.gstin}</>}
               {party.state && <> · {party.state}</>}
@@ -328,7 +330,7 @@ const TaxInvoiceFormPage: React.FC = () => {
               ) : (
                 <span className="text-muted">No billing rate set for this party — set one under Parties to have it filled in.</span>
               )}
-            </div>
+            </div></div>
           )}
         </div>
       </div>

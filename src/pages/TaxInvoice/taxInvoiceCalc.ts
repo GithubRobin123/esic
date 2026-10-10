@@ -171,7 +171,7 @@ export const emptyItem = (): ItemDraft => ({
 export const RATE_BASES: Record<RateBasis, { label: string; unit: string; description: string }> = {
   hawb: { label: 'As per HAWB', unit: 'HAWB', description: 'AIR CONSOL MANIFEST (HAWB)' },
   mawb: { label: 'As per MAWB', unit: 'MAWB', description: 'AIR CONSOL MANIFEST (MAWB)' },
-  hbl:  { label: 'As per HBL',  unit: 'HBL',  description: 'AIR CONSOL MANIFEST (HBL)' },
+  hbl:  { label: 'As per HBL',  unit: 'HBL',  description: 'SEA CONSOL MANIFEST (HBL)' },
 };
 
 /** The party's rate basis and rate, or null when it has none set. */
