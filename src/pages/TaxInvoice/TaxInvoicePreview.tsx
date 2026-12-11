@@ -246,7 +246,12 @@ const TaxInvoicePreview: React.FC<Props> = ({
         </div>
         <div style={{ fontSize: 12, textAlign: 'right', minWidth: 180 }}>
           <div>For {SUPPLIER.name}</div>
-          <div style={{ marginTop: 44 }}>Authorised Signatory</div>
+          <img
+            src={`${process.env.PUBLIC_URL}/invoice-signature.png`}
+            alt="Signature"
+            style={{ display: 'block', height: 52, marginLeft: 'auto', marginTop: 6, marginBottom: 2 }}
+          />
+          <div>Authorised Signatory</div>
         </div>
       </div>
 
