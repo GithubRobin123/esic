@@ -244,12 +244,12 @@ const TaxInvoicePreview: React.FC<Props> = ({
           <div>Branch: {BANK.branch}</div>
           <div>Account Type: {BANK.accountType}</div>
         </div>
-        <div style={{ fontSize: 12, textAlign: 'right', minWidth: 180 }}>
-          <div>For {SUPPLIER.name}</div>
+        {/* Signature box: the box stamp carries "For EDI MANIFEST SOLUTIONS", the sign and "Proprietor" */}
+        <div style={{ fontSize: 12, textAlign: 'right', minWidth: 220, border: '1px solid #94a3b8', padding: '8px 10px' }}>
           <img
-            src={`${process.env.PUBLIC_URL}/invoice-signature.png`}
-            alt="Signature"
-            style={{ display: 'block', height: 52, marginLeft: 'auto', marginTop: 6, marginBottom: 2 }}
+            src={`${process.env.PUBLIC_URL}/invoice-stamp.png`}
+            alt={`Stamp and signature, ${SUPPLIER.name}`}
+            style={{ display: 'block', height: 76, marginLeft: 'auto', marginBottom: 4 }}
           />
           <div>Authorised Signatory</div>
         </div>
